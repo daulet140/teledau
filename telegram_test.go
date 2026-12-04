@@ -115,3 +115,57 @@ func TestIntegrationSendMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDeleteMessageUsesConfiguredClient(t *testing.T) {
+	called := false
+	client := newTestClient(t, http.StatusOK, `{"ok":true,"result":true}`, func(r *http.Request) {
+		called = true
+		if r.Method != http.MethodPost {
+			t.Errorf("method = %s, want POST", r.Method)
+		}
+		if want := "/botTEST_TOKEN/deleteMessage"; r.URL.Path != want {
+			t.Errorf("path = %s, want %s", r.URL.Path, want)
+		}
+		if got := r.Header.Get(HeaderContentType); got != ApplicationJson {
+			t.Errorf("content-type = %q", got)
+		}
+	})
+
+	if err := client.DeleteMessage(42, 123); err != nil {
+		t.Fatal(err)
+	}
+	if !called {
+		t.Fatal("request did not go through the configured HttpClient")
+	}
+}
+
+func TestGetFilePathUsesConfiguredClient(t *testing.T) {
+	client := newTestClient(t, http.StatusOK, `{"ok":true,"result":{"file_path":"photos/file_1.jpg"}}`, func(r *http.Request) {
+		if r.URL.Query().Get("file_id") != "abc" {
+			t.Errorf("file_id = %q", r.URL.Query().Get("file_id"))
+		}
+	})
+
+	path, err := client.GetFilePath("abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path != "photos/file_1.jpg" {
+		t.Errorf("path = %q", path)
+	}
+}
+
+func TestTransportErrorDoesNotLeakToken(t *testing.T) {
+	httpClient := http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, io.ErrUnexpectedEOF
+	})}
+	client := NewTelegramClientWithClient(context.Background(), "SECRET_TOKEN", httpClient)
+
+	_, err := client.SendMessage(MessageRequest{ChatId: "123", Text: "hello"})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if strings.Contains(err.Error(), "SECRET_TOKEN") {
+		t.Errorf("error leaks bot token: %v", err)
+	}
+}
