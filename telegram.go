@@ -5,14 +5,15 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
-	"io/ioutil"
-	"log"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -69,47 +70,37 @@ func NewTelegramClientWithClient(ctx context.Context, botToken string, httpClien
 // It constructs an HTTP GET request using the bot token and chat ID, sends the request,
 // and processes the response. If successful, it returns a GetChatResponse containing
 // the chat details. In case of errors during request creation, sending, or response
-// processing, it logs the error and returns an empty GetChatResponse along with the error.
+// processing, it returns a nil response and a wrapped error.
 func (t *TelegramClient) GetChat(chatID string) (*GetChatResponse, error) {
 
 	url := TgBotBaseUrl + t.BotToken + TgBotGetChat + chatID
 
-	req, err := http.NewRequestWithContext(t.Ctx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(t.ctx(), http.MethodGet, url, nil)
 	if err != nil {
-		log.Printf("Error creating request: %v", err)
-
-		return nil, err
+		return nil, fmt.Errorf("teledau: creating request: %w", err)
 	}
 
 	req.Header.Set(HeaderContentType, ApplicationJson)
-	resp, err := t.HttpClient.Do(req)
+	resp, err := t.do(req)
 	if err != nil {
-		log.Printf("Error sending request: %v", err)
-
-		return nil, err
+		return nil, fmt.Errorf("teledau: sending request: %w", err)
 	}
 
 	defer resp.Body.Close()
 
 	bodyBytes, err := io.ReadAll(resp.Body)
 	if err != nil {
-		log.Printf("Error reading response body: %v", err)
-
-		return nil, err
+		return nil, fmt.Errorf("teledau: reading response body: %w", err)
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		log.Printf("API request failed with status code: %d body %v", resp.StatusCode, string(bodyBytes))
-
-		return nil, fmt.Errorf("API request failed with status code: %d", resp.StatusCode)
+		return nil, fmt.Errorf("teledau: API request failed with status code %d: %s", resp.StatusCode, bodyBytes)
 	}
 
 	var chat GetChatResponse
 	err = json.Unmarshal(bodyBytes, &chat)
 	if err != nil {
-		log.Printf("Error unmarshalling response: %v", err)
-
-		return nil, err
+		return nil, fmt.Errorf("teledau: unmarshalling response: %w", err)
 	}
 
 	return &chat, nil
@@ -119,45 +110,33 @@ func (t *TelegramClient) SendMessage(message MessageRequest) (SendMessageRespons
 
 	messageData, err := json.Marshal(message)
 	if err != nil {
-		log.Printf("Error marshalling message: %v", err)
-
-		return SendMessageResponse{}, err
+		return SendMessageResponse{}, fmt.Errorf("teledau: marshalling message: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(t.Ctx, http.MethodPost, url, bytes.NewBuffer(messageData))
+	req, err := http.NewRequestWithContext(t.ctx(), http.MethodPost, url, bytes.NewBuffer(messageData))
 	if err != nil {
-		log.Printf("Error creating request: %v", err)
-
-		return SendMessageResponse{}, err
+		return SendMessageResponse{}, fmt.Errorf("teledau: creating request: %w", err)
 	}
 
 	req.Header.Set(HeaderContentType, ApplicationJson)
-	resp, err := t.HttpClient.Do(req)
+	resp, err := t.do(req)
 	if err != nil {
-		log.Printf("Error sending request: %v", err)
-
-		return SendMessageResponse{}, err
+		return SendMessageResponse{}, fmt.Errorf("teledau: sending request: %w", err)
 	}
 
 	defer resp.Body.Close()
 	bodyBytes, err := io.ReadAll(resp.Body)
 	if err != nil {
-		log.Printf("Error reading response body: %v", err)
-
-		return SendMessageResponse{}, err
+		return SendMessageResponse{}, fmt.Errorf("teledau: reading response body: %w", err)
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		log.Printf("API request failed with status code: %d body %v", resp.StatusCode, string(bodyBytes))
-
-		return SendMessageResponse{}, fmt.Errorf("API request failed with status code: %d", resp.StatusCode)
+		return SendMessageResponse{}, fmt.Errorf("teledau: API request failed with status code %d: %s", resp.StatusCode, bodyBytes)
 	}
 
 	var createdApplicant SendMessageResponse
 	if err := json.Unmarshal(bodyBytes, &createdApplicant); err != nil {
-		log.Printf("Error unmarshalling response body: %v", err)
-
-		return SendMessageResponse{}, err
+		return SendMessageResponse{}, fmt.Errorf("teledau: unmarshalling response body: %w", err)
 	}
 
 	return createdApplicant, nil
@@ -167,45 +146,33 @@ func (t *TelegramClient) EditMessage(message EditMessageRequest) (SendMessageRes
 
 	messageData, err := json.Marshal(message)
 	if err != nil {
-		log.Printf("Error marshalling message: %v", err)
-
-		return SendMessageResponse{}, err
+		return SendMessageResponse{}, fmt.Errorf("teledau: marshalling message: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(t.Ctx, http.MethodPost, url, bytes.NewBuffer(messageData))
+	req, err := http.NewRequestWithContext(t.ctx(), http.MethodPost, url, bytes.NewBuffer(messageData))
 	if err != nil {
-		log.Printf("Error creating request: %v", err)
-
-		return SendMessageResponse{}, err
+		return SendMessageResponse{}, fmt.Errorf("teledau: creating request: %w", err)
 	}
 
 	req.Header.Set(HeaderContentType, ApplicationJson)
-	resp, err := t.HttpClient.Do(req)
+	resp, err := t.do(req)
 	if err != nil {
-		log.Printf("Error sending request: %v", err)
-
-		return SendMessageResponse{}, err
+		return SendMessageResponse{}, fmt.Errorf("teledau: sending request: %w", err)
 	}
 
 	defer resp.Body.Close()
 	bodyBytes, err := io.ReadAll(resp.Body)
 	if err != nil {
-		log.Printf("Error reading response body: %v", err)
-
-		return SendMessageResponse{}, err
+		return SendMessageResponse{}, fmt.Errorf("teledau: reading response body: %w", err)
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		log.Printf("API request failed with status code: %d body %v", resp.StatusCode, string(bodyBytes))
-
-		return SendMessageResponse{}, fmt.Errorf("API request failed with status code: %d", resp.StatusCode)
+		return SendMessageResponse{}, fmt.Errorf("teledau: API request failed with status code %d: %s", resp.StatusCode, bodyBytes)
 	}
 
 	var createdApplicant SendMessageResponse
 	if err := json.Unmarshal(bodyBytes, &createdApplicant); err != nil {
-		log.Printf("Error unmarshalling response body: %v", err)
-
-		return SendMessageResponse{}, err
+		return SendMessageResponse{}, fmt.Errorf("teledau: unmarshalling response body: %w", err)
 	}
 
 	return createdApplicant, nil
@@ -215,45 +182,33 @@ func (t *TelegramClient) EditCaption(message EditCaptionRequest) (SendMessageRes
 
 	messageData, err := json.Marshal(message)
 	if err != nil {
-		log.Printf("Error marshalling message: %v", err)
-
-		return SendMessageResponse{}, err
+		return SendMessageResponse{}, fmt.Errorf("teledau: marshalling message: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(t.Ctx, http.MethodPost, url, bytes.NewBuffer(messageData))
+	req, err := http.NewRequestWithContext(t.ctx(), http.MethodPost, url, bytes.NewBuffer(messageData))
 	if err != nil {
-		log.Printf("Error creating request: %v", err)
-
-		return SendMessageResponse{}, err
+		return SendMessageResponse{}, fmt.Errorf("teledau: creating request: %w", err)
 	}
 
 	req.Header.Set(HeaderContentType, ApplicationJson)
-	resp, err := t.HttpClient.Do(req)
+	resp, err := t.do(req)
 	if err != nil {
-		log.Printf("Error sending request: %v", err)
-
-		return SendMessageResponse{}, err
+		return SendMessageResponse{}, fmt.Errorf("teledau: sending request: %w", err)
 	}
 
 	defer resp.Body.Close()
 	bodyBytes, err := io.ReadAll(resp.Body)
 	if err != nil {
-		log.Printf("Error reading response body: %v", err)
-
-		return SendMessageResponse{}, err
+		return SendMessageResponse{}, fmt.Errorf("teledau: reading response body: %w", err)
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		log.Printf("API request failed with status code: %d body %v", resp.StatusCode, string(bodyBytes))
-
-		return SendMessageResponse{}, fmt.Errorf("API request failed with status code: %d", resp.StatusCode)
+		return SendMessageResponse{}, fmt.Errorf("teledau: API request failed with status code %d: %s", resp.StatusCode, bodyBytes)
 	}
 
 	var createdApplicant SendMessageResponse
 	if err := json.Unmarshal(bodyBytes, &createdApplicant); err != nil {
-		log.Printf("Error unmarshalling response body: %v", err)
-
-		return SendMessageResponse{}, err
+		return SendMessageResponse{}, fmt.Errorf("teledau: unmarshalling response body: %w", err)
 	}
 
 	return createdApplicant, nil
@@ -263,44 +218,32 @@ func (t *TelegramClient) SendPoll(poolRequest PollRequest) (PollResponse, error)
 
 	pollData, err := json.Marshal(poolRequest)
 	if err != nil {
-		log.Printf("Error marshalling message: %v", err)
-
-		return PollResponse{}, err
+		return PollResponse{}, fmt.Errorf("teledau: marshalling message: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(t.Ctx, http.MethodPost, url, bytes.NewBuffer(pollData))
+	req, err := http.NewRequestWithContext(t.ctx(), http.MethodPost, url, bytes.NewBuffer(pollData))
 	if err != nil {
-		log.Printf("Error creating request: %v", err)
-
-		return PollResponse{}, err
+		return PollResponse{}, fmt.Errorf("teledau: creating request: %w", err)
 	}
 
 	req.Header.Set(HeaderContentType, ApplicationJson)
-	resp, err := t.HttpClient.Do(req)
+	resp, err := t.do(req)
 	if err != nil {
-		log.Printf("Error sending request: %v", err)
-
-		return PollResponse{}, err
+		return PollResponse{}, fmt.Errorf("teledau: sending request: %w", err)
 	}
 
 	defer resp.Body.Close()
 	bodyBytes, err := io.ReadAll(resp.Body)
 	if err != nil {
-		log.Printf("Error reading response body: %v", err)
-
-		return PollResponse{}, err
+		return PollResponse{}, fmt.Errorf("teledau: reading response body: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		log.Printf("API request failed with status code: %d body %v", resp.StatusCode, string(bodyBytes))
-
-		return PollResponse{}, fmt.Errorf("API request failed with status code: %d", resp.StatusCode)
+		return PollResponse{}, fmt.Errorf("teledau: API request failed with status code %d: %s", resp.StatusCode, bodyBytes)
 	}
 
 	var pollResponse PollResponse
 	if err := json.Unmarshal(bodyBytes, &pollResponse); err != nil {
-		log.Printf("Error unmarshalling response body: %v", err)
-
-		return PollResponse{}, err
+		return PollResponse{}, fmt.Errorf("teledau: unmarshalling response body: %w", err)
 	}
 
 	return pollResponse, nil
@@ -309,36 +252,26 @@ func (t *TelegramClient) SendMedia(chatId string, media, message, parseMode stri
 	imgData, err := base64.StdEncoding.DecodeString(media)
 	response := new(SendMessageResponse)
 	if err != nil {
-		fmt.Println("Error decoding base64 string:", err)
-
-		return response, err
+		return response, fmt.Errorf("teledau: decoding base64 string: %w", err)
 	}
-	tempFile, err := ioutil.TempFile("", TempFileName)
+	tempFile, err := os.CreateTemp("", TempFileName)
 	if err != nil {
-		fmt.Println("Error creating temporary file:", err)
-
-		return response, err
+		return response, fmt.Errorf("teledau: creating temporary file: %w", err)
 	}
 	defer os.Remove(tempFile.Name()) // Clean up temporary file
 
 	if _, err := tempFile.Write(imgData); err != nil {
-		fmt.Println("Error writing image data to file:", err)
-
-		return response, err
+		return response, fmt.Errorf("teledau: writing image data to file: %w", err)
 	}
 
 	if err := tempFile.Close(); err != nil {
-		fmt.Println("Error closing temporary file:", err)
-
-		return response, err
+		return response, fmt.Errorf("teledau: closing temporary file: %w", err)
 	}
 
 	// Open the temporary file
 	file, err := os.Open(tempFile.Name())
 	if err != nil {
-		fmt.Println("Error opening temporary file:", err)
-
-		return response, err
+		return response, fmt.Errorf("teledau: opening temporary file: %w", err)
 	}
 	defer file.Close()
 
@@ -347,15 +280,11 @@ func (t *TelegramClient) SendMedia(chatId string, media, message, parseMode stri
 
 	part, err := writer.CreateFormFile(TgFieldMediaType, TempFileName)
 	if err != nil {
-		fmt.Println("Error creating form file:", err)
-
-		return response, err
+		return response, fmt.Errorf("teledau: creating form file: %w", err)
 	}
 
 	if _, err := io.Copy(part, file); err != nil {
-		fmt.Println("Error copying file data:", err)
-
-		return response, err
+		return response, fmt.Errorf("teledau: copying file data: %w", err)
 	}
 
 	writer.WriteField(TgFieldCaption, message)
@@ -368,38 +297,30 @@ func (t *TelegramClient) SendMedia(chatId string, media, message, parseMode stri
 	// Close the multipart writer
 	writer.Close()
 
-	req, err := http.NewRequest(http.MethodPost, fmt.Sprintf(TgBotSendPhotoUrlSptf, t.BotToken, chatId), nil)
+	req, err := http.NewRequestWithContext(t.ctx(), http.MethodPost, fmt.Sprintf(TgBotSendPhotoUrlSptf, t.BotToken, chatId), nil)
 	if err != nil {
-		fmt.Println("Error creating HTTP request:", err)
-
-		return response, err
+		return response, fmt.Errorf("teledau: creating HTTP request: %w", err)
 	}
 
 	// Set the request body
 	req.Header.Set(HeaderContentType, writer.FormDataContentType())
-	req.Body = ioutil.NopCloser(body)
+	req.Body = io.NopCloser(body)
 
 	// Send the HTTP request
-	client := &http.Client{}
-	resp, err := client.Do(req)
+	resp, err := t.do(req)
 	if err != nil {
-		fmt.Println("Error sending HTTP request:", err)
-		return response, err
+		return response, fmt.Errorf("teledau: sending HTTP request: %w", err)
 	}
 	defer resp.Body.Close()
 
 	bodyBytes, err := io.ReadAll(resp.Body)
 	if err != nil {
-		log.Printf("Error reading response body: %v", err)
-
-		return response, err
+		return response, fmt.Errorf("teledau: reading response body: %w", err)
 	}
 
 	err = json.Unmarshal(bodyBytes, &response)
 	if err != nil {
-		log.Printf("Error unmarshal response body: %v", err)
-
-		return response, err
+		return response, fmt.Errorf("teledau: unmarshal response body: %w", err)
 	}
 
 	return response, nil
@@ -419,45 +340,38 @@ func (t *TelegramClient) SendMediaGroup(chatId string, media []string, message, 
 		imgData, err := base64.StdEncoding.DecodeString(s)
 
 		if err != nil {
-			fmt.Println("Error decoding base64 string:", err)
-			return response, err
+			return response, fmt.Errorf("teledau: decoding base64 string: %w", err)
 		}
 
-		tempFile, err := ioutil.TempFile("", fmt.Sprintf(TempFileNameFmt, prefix, i))
+		tempFile, err := os.CreateTemp("", fmt.Sprintf(TempFileNameFmt, prefix, i))
 		if err != nil {
-			fmt.Println("Error creating temporary file:", err)
-			return response, err
+			return response, fmt.Errorf("teledau: creating temporary file: %w", err)
 		}
 
 		defer os.Remove(tempFile.Name()) // Clean up temporary file
 
 		if _, err := tempFile.Write(imgData); err != nil {
-			fmt.Println("Error writing image data to file:", err)
-			return response, err
+			return response, fmt.Errorf("teledau: writing image data to file: %w", err)
 		}
 
 		if err := tempFile.Close(); err != nil {
-			fmt.Println("Error closing temporary file:", err)
-			return response, err
+			return response, fmt.Errorf("teledau: closing temporary file: %w", err)
 		}
 
 		file, err := os.Open(tempFile.Name())
 		if err != nil {
-			fmt.Println("Error opening temporary file:", err)
-			return response, err
+			return response, fmt.Errorf("teledau: opening temporary file: %w", err)
 		}
 
 		defer file.Close()
 
 		part, err := writer.CreateFormFile(fmt.Sprintf("photo%d", i), fmt.Sprintf(TempFileNameFmt, prefix, i))
 		if err != nil {
-			fmt.Println("Error creating form file:", err)
-			return response, err
+			return response, fmt.Errorf("teledau: creating form file: %w", err)
 		}
 
 		if _, err := io.Copy(part, file); err != nil {
-			fmt.Println("Error copying file data:", err)
-			return response, err
+			return response, fmt.Errorf("teledau: copying file data: %w", err)
 		}
 
 		mediaG := MediaGroup{Type: TgFieldMediaType, Media: fmt.Sprintf("attach://photo%d", i)}
@@ -486,8 +400,7 @@ func (t *TelegramClient) SendMediaGroup(chatId string, media []string, message, 
 	}
 	mediaGroupBytes, err := json.Marshal(mediaGroups)
 	if err != nil {
-		fmt.Println("Error marshalling mediaGroups:", err)
-		return response, err
+		return response, fmt.Errorf("teledau: marshalling mediaGroups: %w", err)
 	}
 
 	err = writer.WriteField("media", string(mediaGroupBytes))
@@ -505,37 +418,28 @@ func (t *TelegramClient) SendMediaGroup(chatId string, media []string, message, 
 		return nil, err
 	}
 
-	req, err := http.NewRequest(http.MethodPost, fmt.Sprintf(TgBotSendMediaGroupUrlSptf, t.BotToken, chatId), nil)
+	req, err := http.NewRequestWithContext(t.ctx(), http.MethodPost, fmt.Sprintf(TgBotSendMediaGroupUrlSptf, t.BotToken, chatId), nil)
 	if err != nil {
-		fmt.Println("Error creating HTTP request:", err)
-		return response, err
+		return response, fmt.Errorf("teledau: creating HTTP request: %w", err)
 	}
 
 	req.Header.Set(HeaderContentType, writer.FormDataContentType())
-	req.Body = ioutil.NopCloser(body)
+	req.Body = io.NopCloser(body)
 
-	client := &http.Client{}
-
-	resp, err := client.Do(req)
+	resp, err := t.do(req)
 	if err != nil {
-		fmt.Println("Error sending HTTP request:", err)
-
-		return response, err
+		return response, fmt.Errorf("teledau: sending HTTP request: %w", err)
 	}
 	defer resp.Body.Close()
 
 	bodyBytes, err := io.ReadAll(resp.Body)
 	if err != nil {
-		log.Printf("Error reading response body: %v", err)
-
-		return response, err
+		return response, fmt.Errorf("teledau: reading response body: %w", err)
 	}
 
 	err = json.Unmarshal(bodyBytes, &response)
 	if err != nil {
-		log.Printf("Error unmarshal response body: %v", err)
-
-		return response, err
+		return response, fmt.Errorf("teledau: unmarshal response body: %w", err)
 	}
 
 	return response, nil
@@ -546,8 +450,7 @@ func (t *TelegramClient) SendSticker(chatId string, media string) (StikerRespons
 
 	imageBytes, err := base64.StdEncoding.DecodeString(media)
 	if err != nil {
-		fmt.Printf("err: %v", err)
-		return StikerResponse{}, err
+		return StikerResponse{}, fmt.Errorf("teledau: decode sticker: %w", err)
 	}
 
 	var buffer bytes.Buffer
@@ -561,49 +464,42 @@ func (t *TelegramClient) SendSticker(chatId string, media string) (StikerRespons
 
 	part, err := writer.CreateFormFile(TgFieldSticker, filepath.Base(filePath))
 	if err != nil {
-		log.Printf("create form file err: %v", err)
-		return StikerResponse{}, err
+		return StikerResponse{}, fmt.Errorf("teledau: creating form file: %w", err)
 	}
 
 	_, err = io.Copy(part, &buffer)
 	if err != nil {
-		log.Printf("io copy err: %v", err)
-		return StikerResponse{}, err
+		return StikerResponse{}, fmt.Errorf("teledau: copying sticker data: %w", err)
 	}
 
 	_ = writer.WriteField(TgFieldChatId, chatId)
 	writer.Close()
 
-	req, err := http.NewRequestWithContext(t.Ctx, http.MethodPost, url, payload)
+	req, err := http.NewRequestWithContext(t.ctx(), http.MethodPost, url, payload)
 	if err != nil {
-		log.Printf("Error creating request: %v", err)
-		return StikerResponse{}, err
+		return StikerResponse{}, fmt.Errorf("teledau: creating request: %w", err)
 	}
 
 	req.Header.Set(HeaderContentType, writer.FormDataContentType())
 
-	resp, err := t.HttpClient.Do(req)
+	resp, err := t.do(req)
 	if err != nil {
-		log.Printf("Error sending request: %v", err)
-		return StikerResponse{}, err
+		return StikerResponse{}, fmt.Errorf("teledau: sending request: %w", err)
 	}
 
 	defer resp.Body.Close()
 	bodyBytes, err := io.ReadAll(resp.Body)
 	if err != nil {
-		log.Printf("Error reading response body: %v", err)
-		return StikerResponse{}, err
+		return StikerResponse{}, fmt.Errorf("teledau: reading response body: %w", err)
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		log.Printf("API request failed with status code: %d body %v", resp.StatusCode, string(bodyBytes))
-		return StikerResponse{}, fmt.Errorf("API request failed with status code: %d", resp.StatusCode)
+		return StikerResponse{}, fmt.Errorf("teledau: API request failed with status code %d: %s", resp.StatusCode, bodyBytes)
 	}
 
 	var stikerResponse StikerResponse
 	if err := json.Unmarshal(bodyBytes, &stikerResponse); err != nil {
-		log.Printf("Error unmarshalling response body: %v", err)
-		return StikerResponse{}, err
+		return StikerResponse{}, fmt.Errorf("teledau: unmarshalling response body: %w", err)
 
 	}
 
@@ -618,13 +514,13 @@ func (t *TelegramClient) GenerateInviteLinks(invite CreateChatInviteLinkRequest)
 
 	apiURL := TgBotBaseUrl + t.BotToken + TgBotCreateInviteLinkUrl
 
-	req, err := http.NewRequestWithContext(t.Ctx, http.MethodPost, apiURL, bytes.NewBuffer(requestBody))
+	req, err := http.NewRequestWithContext(t.ctx(), http.MethodPost, apiURL, bytes.NewBuffer(requestBody))
 	if err != nil {
 		return nil, err
 	}
 
 	req.Header.Set(HeaderContentType, ApplicationJson)
-	resp, err := t.HttpClient.Do(req)
+	resp, err := t.do(req)
 	if err != nil {
 
 		return nil, err
@@ -664,7 +560,7 @@ func (t *TelegramClient) DeleteMessage(messageId int, chatId int64) error {
 		return err
 	}
 
-	resp, err := http.Post(url, ApplicationJson, bytes.NewBuffer(requestBody))
+	resp, err := t.postJSON(url, requestBody)
 	if err != nil {
 
 		return err
@@ -688,7 +584,7 @@ func (t *TelegramClient) ForwardMessage(chatId string, fromChatId string, messag
 		return nil, err
 	}
 
-	resp, err := http.Post(url, ApplicationJson, bytes.NewBuffer(requestBody))
+	resp, err := t.postJSON(url, requestBody)
 	if err != nil {
 
 		return nil, err
@@ -715,14 +611,14 @@ func (t *TelegramClient) DownloadStrBase64(filePath string) (string, error) {
 }
 
 func (t *TelegramClient) DownloadByte(filePath string) ([]byte, error) {
-	resp, err := http.Get(fmt.Sprintf(TgBotDownloadFileUrl, t.BotToken, filePath))
+	resp, err := t.get(fmt.Sprintf(TgBotDownloadFileUrl, t.BotToken, filePath))
 	if err != nil {
 
 		return nil, err
 	}
 	defer resp.Body.Close()
 
-	fileBytes, err := ioutil.ReadAll(resp.Body)
+	fileBytes, err := io.ReadAll(resp.Body)
 	if err != nil {
 
 		return nil, err
@@ -732,7 +628,7 @@ func (t *TelegramClient) DownloadByte(filePath string) ([]byte, error) {
 }
 
 func (t *TelegramClient) DownloadFile(fileName, filePath string) error {
-	resp, err := http.Get(fmt.Sprintf(TgBotDownloadFileUrl, t.BotToken, fileName))
+	resp, err := t.get(fmt.Sprintf(TgBotDownloadFileUrl, t.BotToken, fileName))
 	if err != nil {
 
 		return err
@@ -757,14 +653,14 @@ func (t *TelegramClient) DownloadFile(fileName, filePath string) error {
 
 func (t *TelegramClient) GetFilePath(fileID string) (string, error) {
 	var fileResponse FileResponse
-	resp, err := http.Get(fmt.Sprintf(TgBotGetFileUrl, t.BotToken, fileID))
+	resp, err := t.get(fmt.Sprintf(TgBotGetFileUrl, t.BotToken, fileID))
 	if err != nil {
 
 		return "", err
 	}
 	defer resp.Body.Close()
 
-	body, err := ioutil.ReadAll(resp.Body)
+	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 
 		return "", err
@@ -776,4 +672,50 @@ func (t *TelegramClient) GetFilePath(fileID string) (string, error) {
 	}
 
 	return fileResponse.Result.FilePath, nil
+}
+
+// ctx returns the client's context, falling back to context.Background()
+// so a zero-value TelegramClient does not panic.
+func (t *TelegramClient) ctx() context.Context {
+	if t.Ctx == nil {
+		return context.Background()
+	}
+
+	return t.Ctx
+}
+
+// get sends a GET request through the configured HttpClient.
+func (t *TelegramClient) get(url string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(t.ctx(), http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return t.do(req)
+}
+
+// postJSON sends a JSON POST request through the configured HttpClient.
+func (t *TelegramClient) postJSON(url string, body []byte) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(t.ctx(), http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Set(HeaderContentType, ApplicationJson)
+
+	return t.do(req)
+}
+
+// do sends req through the configured HttpClient and strips the bot token
+// from any *url.Error so it never ends up in callers' logs.
+func (t *TelegramClient) do(req *http.Request) (*http.Response, error) {
+	resp, err := t.HttpClient.Do(req)
+	if err != nil && t.BotToken != "" {
+		var uerr *url.Error
+		if errors.As(err, &uerr) {
+			uerr.URL = strings.ReplaceAll(uerr.URL, t.BotToken, "<redacted>")
+		}
+	}
+
+	return resp, err
 }
