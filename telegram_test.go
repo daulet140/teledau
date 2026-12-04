@@ -2,155 +2,116 @@ package teledau
 
 import (
 	"context"
-	"encoding/base64"
-	"fmt"
+	"encoding/json"
 	"io"
-	"log"
 	"net/http"
+	"os"
+	"strings"
 	"testing"
 )
 
-var telegramClient *TelegramClient
+// roundTripFunc lets tests stub the Telegram Bot API without network access.
+type roundTripFunc func(*http.Request) (*http.Response, error)
 
-//	func TestNewTelegramClient(t *testing.T) {
-//		telegramClient = NewTelegramClient("6699186697:-", context.Background())
-//		if telegramClient == nil {
-//			t.Error("Telegram client is nil")
-//		}
-//	}
-//
-//	func TestTelegramClient_SendMessage(t *testing.T) {
-//		telegramClient = NewTelegramClient("6699186697:-l5ZcqEBxAvf40sSiGCzpk", context.Background())
-//		if telegramClient == nil {
-//			t.Error("Telegram client is nil")
-//		}
-//		_, err := telegramClient.SendMessage(MessageRequest{
-//			ChatId:    "75504797",
-//			Text:      "_Test message_",
-//			ParseMode: "MarkdownV2",
-//		})
-//		if err != nil {
-//			t.Error(err)
-//		}
-//		_, err = telegramClient.SendMessage(MessageRequest{
-//			ChatId:    75504797,
-//			Text:      "<b>Test message</b>",
-//			ParseMode: "HTML",
-//		})
-//		if err != nil {
-//			t.Error(err)
-//		}
-//
-//		_, err = telegramClient.SendMessage(MessageRequest{
-//			ChatId: 75504797,
-//			Text:   "Test message",
-//			ReplyMarkup: InlineKeyboardMarkup{
-//				InlineKeyboard: [][]InlineKeyboardButton{
-//					{
-//						{Text: "Option 1", CallbackData: "option1"},
-//						{Text: "Option 2", CallbackData: "option2"},
-//					},
-//				},
-//			},
-//		})
-//		if err != nil {
-//			t.Error(err)
-//		}
-//		_, err = telegramClient.SendMessage(MessageRequest{
-//			ChatId: 75504797,
-//			Text:   "Test message",
-//			ReplyMarkup: ReplyKeyboardMarkup{
-//				Keyboard: [][]KeyboardButton{
-//					{
-//						{Text: "Option 1"},
-//					},
-//				},
-//				ResizeKeyboard:  true,
-//				OneTimeKeyboard: true,
-//			},
-//		})
-//		if err != nil {
-//			t.Error(err)
-//		}
-//
-// }
-//
-//	func TestTelegramClient_SendSticker(t *testing.T) {
-//		telegramClient = NewTelegramClient(":-l5ZcqEBxAvf40sSiGCzpk", context.Background())
-//		if telegramClient == nil {
-//			t.Error("Telegram client is nil")
-//		}
-//		//read file 1_1.webp and convert to base64 string
-//		bytes, err := ioutil.ReadFile("..\\..\\1_1.webp")
-//		if err != nil {
-//			t.Error(err)
-//		}
-//
-//		base64String := base64.StdEncoding.EncodeToString(bytes)
-//		_, err = telegramClient.SendSticker(75504797, base64String)
-//		if err != nil {
-//			t.Error(err)
-//		}
-//	}
-func TestTelegramClient_SendMedia(t *testing.T) {
-	telegramClient = NewTelegramClient("", context.Background())
-	if telegramClient == nil {
-		t.Error("Telegram client is nil")
-	}
-	//read file 1_1.webp and convert to base64 string
-	media, err := getImageBase64FromURL("https://pbs.twimg.com/media/GQ0qcymXsAAbLcU?format=jpg&name=small")
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-	resp, err := telegramClient.SendMedia("@kaz_goal", media, "[Click here to visit Example.com](https://www.example.com)", "Markdown")
-	if err != nil {
-		t.Error(err)
-	}
-	log.Printf("%v", resp.Result.MessageId)
-}
-func TestTelegramClient_SendMediaGroup(t *testing.T) {
-	telegramClient = NewTelegramClient("7364006607:AAGK1OQCqe-tmwQnJ-DxsLGcY9eshyIYwI8", context.Background())
-	media, err := getImageBase64FromURL("https://pbs.twimg.com/media/GQ0qcymXsAAbLcU?format=jpg&name=small")
-
-	if err != nil {
-		t.Error(err)
-	}
-	var mediaGroup []string
-	mediaGroup = append(mediaGroup, media)
-	mediaGroup = append(mediaGroup, media)
-	resp, err := telegramClient.SendMediaGroup("@kaz_goal", mediaGroup, "[Click here to visit Example.com](https://www.example.com)", "Markdown")
-	if err != nil {
-		t.Error(err)
-	}
-	log.Printf("%v", resp.Result.MessageId)
-}
-func getImageBase64FromURL(url string) (string, error) {
-	resp, err := http.Get(url)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("failed to fetch image: %s", resp.Status)
-	}
-
-	imageBytes, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", err
-	}
-
-	base64Image := base64.StdEncoding.EncodeToString(imageBytes)
-	return base64Image, nil
+func newTestClient(t *testing.T, status int, body string, check func(*http.Request)) *TelegramClient {
+	t.Helper()
+	httpClient := http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if check != nil {
+			check(r)
+		}
+		return &http.Response{
+			StatusCode: status,
+			Body:       io.NopCloser(strings.NewReader(body)),
+			Header:     http.Header{HeaderContentType: []string{ApplicationJson}},
+		}, nil
+	})}
+	return NewTelegramClientWithClient(context.Background(), "TEST_TOKEN", httpClient)
 }
 
-func TestTelegramClient_GetChat(t *testing.T) {
-	telegramClient = NewTelegramClient("", context.Background())
-	if telegramClient == nil {
-		t.Error("Telegram client is nil")
-	}
-	chat, err := telegramClient.GetChat("@")
+func TestGetChat(t *testing.T) {
+	body, err := os.ReadFile("testdata/get_chat.json")
 	if err != nil {
-		t.Error(err)
+		t.Fatal(err)
 	}
-	log.Printf("%v", chat)
+	client := newTestClient(t, http.StatusOK, string(body), func(r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("method = %s, want GET", r.Method)
+		}
+		if want := "/botTEST_TOKEN/getChat"; r.URL.Path != want {
+			t.Errorf("path = %s, want %s", r.URL.Path, want)
+		}
+		if got := r.URL.Query().Get("chat_id"); got != "@example_channel" {
+			t.Errorf("chat_id = %q", got)
+		}
+	})
 
+	chat, err := client.GetChat("@example_channel")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !chat.Ok || chat.GetChat.Username != "example_channel" || chat.GetChat.Type != "channel" {
+		t.Errorf("unexpected chat: %+v", chat.GetChat)
+	}
+}
+
+func TestGetChatNon200ReturnsError(t *testing.T) {
+	client := newTestClient(t, http.StatusBadRequest, `{"ok":false,"description":"Bad Request: chat not found"}`, nil)
+
+	chat, err := client.GetChat("@missing")
+	if err == nil {
+		t.Fatal("expected error for non-200 response")
+	}
+	if chat != nil {
+		t.Errorf("expected nil chat, got %+v", chat)
+	}
+}
+
+func TestSendMessage(t *testing.T) {
+	client := newTestClient(t, http.StatusOK, `{"ok":true,"result":{"message_id":42,"text":"hello"}}`, func(r *http.Request) {
+		if r.Method != http.MethodPost {
+			t.Errorf("method = %s, want POST", r.Method)
+		}
+		if want := "/botTEST_TOKEN/sendMessage"; r.URL.Path != want {
+			t.Errorf("path = %s, want %s", r.URL.Path, want)
+		}
+		var req MessageRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatal(err)
+		}
+		if req.ChatId != "123" || req.Text != "hello" || req.ParseMode != TgParseModMarkdownHTML {
+			t.Errorf("unexpected request body: %+v", req)
+		}
+	})
+
+	resp, err := client.SendMessage(MessageRequest{ChatId: "123", Text: "hello", ParseMode: TgParseModMarkdownHTML})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Result.MessageId != 42 {
+		t.Errorf("message_id = %d, want 42", resp.Result.MessageId)
+	}
+}
+
+func TestSendMessageNon200ReturnsError(t *testing.T) {
+	client := newTestClient(t, http.StatusUnauthorized, `{"ok":false,"description":"Unauthorized"}`, nil)
+
+	if _, err := client.SendMessage(MessageRequest{ChatId: "123", Text: "hello"}); err == nil {
+		t.Fatal("expected error for non-200 response")
+	}
+}
+
+// TestIntegrationSendMessage talks to the real Bot API. It runs only when
+// TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set, so secrets never live in the repo.
+func TestIntegrationSendMessage(t *testing.T) {
+	token, chatID := os.Getenv("TELEGRAM_BOT_TOKEN"), os.Getenv("TELEGRAM_CHAT_ID")
+	if token == "" || chatID == "" {
+		t.Skip("set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID to run integration tests")
+	}
+
+	client := NewTelegramClient(context.Background(), token)
+	if _, err := client.SendMessage(MessageRequest{ChatId: chatID, Text: "<b>teledau integration test</b>", ParseMode: TgParseModMarkdownHTML}); err != nil {
+		t.Fatal(err)
+	}
 }

@@ -3,7 +3,6 @@ package teledau
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -24,7 +23,7 @@ type Telegram interface {
 	EditMessage(message EditMessageRequest) (SendMessageResponse, error)
 
 	SendMedia(chatId, media, message string, parseMode string) (*SendMessageResponse, error)
-	SendMediaGroups(chatId string, media []string, message, parseMode string) (*SendMessageResponse, error)
+	SendMediaGroup(chatId string, media []string, message, parseMode string) (*SendMessageResponse, error)
 	EditCaption(message EditCaptionRequest) (SendMessageResponse, error)
 
 	SendSticker(chatId string, media string) (StikerResponse, error)
@@ -39,6 +38,9 @@ type Telegram interface {
 	SendPoll(poolRequest PollRequest) (PollResponse, error)
 }
 
+// Compile-time check that TelegramClient implements Telegram.
+var _ Telegram = (*TelegramClient)(nil)
+
 type TelegramClient struct {
 	Ctx        context.Context
 	BotToken   string
@@ -46,17 +48,10 @@ type TelegramClient struct {
 }
 
 func NewTelegramClient(ctx context.Context, botToken string) *TelegramClient {
-	tr := &http.Transport{
-		TLSClientConfig: &tls.Config{
-			InsecureSkipVerify: true,
-		},
-	}
-
 	return &TelegramClient{
 		BotToken: botToken,
 		HttpClient: http.Client{
-			Transport: tr,
-			Timeout:   10 * time.Second,
+			Timeout: 10 * time.Second,
 		},
 		Ctx: ctx,
 	}
@@ -106,7 +101,7 @@ func (t *TelegramClient) GetChat(chatID string) (*GetChatResponse, error) {
 	if resp.StatusCode != http.StatusOK {
 		log.Printf("API request failed with status code: %d body %v", resp.StatusCode, string(bodyBytes))
 
-		return nil, err
+		return nil, fmt.Errorf("API request failed with status code: %d", resp.StatusCode)
 	}
 
 	var chat GetChatResponse

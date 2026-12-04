@@ -1,0 +1,15 @@
+{
+  "ok": true,
+  "result": {
+    "id": -1001234567890,
+    "title": "Example channel",
+    "username": "example_channel",
+    "type": "channel",
+    "active_usernames": ["example_channel"],
+    "description": "Test",
+    "invite_link": "https://t.me/+exampleInviteLink",
+    "has_visible_history": true,
+    "max_reaction_count": 11,
+    "accent_color_id": 2
+  }
+}
