@@ -1,6 +1,6 @@
 # teledau
 
-[![Go Reference](https://pkg.go.dev/badge/github.com/daulet140/teledau.svg)](https://pkg.go.dev/github.com/daulet140/teledau)
+[![CI](https://github.com/daulet140/teledau/actions/workflows/ci.yml/badge.svg)](https://github.com/daulet140/teledau/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Go Reference](https://pkg.go.dev/badge/github.com/daulet140/teledau.svg)](https://pkg.go.dev/github.com/daulet140/teledau)
 
 A small, dependency-free Go client for the [Telegram Bot API](https://core.telegram.org/bots/api).
 It covers the calls a typical notification or channel bot needs: text and formatted messages,
